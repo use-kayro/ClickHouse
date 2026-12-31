@@ -30,7 +30,7 @@ Corrige a lentidão crescente de toda gravação nos nós do pool compartilhado.
 - `CASRefWriterNamespaceRemoval.FailedCatalogHeadRefusesTheAppendAndKeepsTheLaneOpen` (novo): o `HEAD` falha, nada é gravado e a gravação seguinte passa.
 - `CASRefWriterNamespaceRemoval.CachedPositiveWriterCannotAppendAfterRemovingIsPublished` (já existia): a tabela já foi vista `Live`, outro ator grava `Removing`, e o append é recusado.
 
-**Nada foi compilado nem executado ainda.** Falta o portão completo do [README](README.md).
+**Compilado e testado em laboratório em 31/12/2026; o portão não fechou, não é candidata a produção.** Unidade do CAS: 1.948 de 1.948. Integração: 2 falhas em 72. `test_cas_gcs` falha também no binário de produção. `test_cas_keeper_part_manifest::test_reader_restart_reattaches_from_keeper` passa em produção (2/2) e falha com esta mudança (2/2): espera ver LIST na partida e não vê; causa não analisada. INSERT com lista de 28,5 MB: 552 ms para 35 ms; 57 MB lidos para 0,002 MB. Falta o portão completo do [README](README.md).
 
 ## Aceite
 
