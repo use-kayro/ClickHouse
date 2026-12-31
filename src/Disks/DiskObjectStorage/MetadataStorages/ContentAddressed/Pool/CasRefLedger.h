@@ -888,6 +888,10 @@ private:
         /// New positive mutations check it in the same queue critical section as admission; the one
         /// terminal `DropNamespace` item is the sole exception.
         bool removal_admission_closed = false;
+        /// The incarnation of the pool's catalog in which this exact life was last read `Live`; empty
+        /// until the first positive append. Only the flush leader touches it, and leadership passes
+        /// from one thread to the next under `ref_queue_mutex`.
+        std::optional<Etag> catalog_etag_seen_live;
         std::condition_variable cv;
 
         /// Published after GC commits the exact catalog deletion. The exact cache pointer is detached;

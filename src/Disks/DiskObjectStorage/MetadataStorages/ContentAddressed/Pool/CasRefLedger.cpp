@@ -3411,29 +3411,47 @@ bool CasRefLedger::commitRefChunk(const RootNamespace & ns, const std::shared_pt
     /// id allocation. It closes the cached-runtime window in which another actor publishes `Removing`
     /// after this writer's ordinary entry gates. A non-`Live` exact row permanently closes this local
     /// positive lane; the terminal owner-removal transaction remains the one deliberate exception.
+    ///
+    /// The catalog is one object for the whole pool, so its body is fetched only when it changed: the
+    /// same incarnation names the same bytes (see `Backend`'s VALUE => CONTENT precondition), and those
+    /// bytes had this exact row `Live`. The `HEAD` observes the current catalog at the same point the
+    /// `GET` would.
     if (positive_append)
     {
         try
         {
             const uint64_t admitted_generation = rt->admitted_fence_generation;
             CasOperation catalog_op = mount_requests.resume(admitted_generation, runtime_live);
-            const CasRefCatalog::Snapshot catalog = CasRefCatalog::read(catalog_op, layout);
-            refuseUnlessAdmitted(catalog_op, "removal-class append");
-            const NamespaceLifeId & life = rt->life;
-            const auto entry_it = std::find_if(catalog.catalog.entries.begin(), catalog.catalog.entries.end(),
-                [&](const CatalogEntry & entry)
-                {
-                    return entry.ns == ns && entry.incarnation == life.incarnation;
-                });
-            if (entry_it == catalog.catalog.entries.end() || entry_it->state != NsState::Live)
+            /// One window for both requests.
+            const Retry policy = catalog_op.freeze(Retry::standard());
+            bool unchanged_since_live = false;
+            if (rt->catalog_etag_seen_live)
             {
+                const std::optional<Meta> current = catalog_op.head(layout.refCatalogKey(), policy);
+                refuseUnlessAdmitted(catalog_op, "positive append");
+                unchanged_since_live = current && current->etag == *rt->catalog_etag_seen_live;
+            }
+            if (!unchanged_since_live)
+            {
+                const CasRefCatalog::Snapshot catalog = CasRefCatalog::read(catalog_op, layout, policy);
+                refuseUnlessAdmitted(catalog_op, "positive append");
+                const NamespaceLifeId & life = rt->life;
+                const auto entry_it = std::find_if(catalog.catalog.entries.begin(), catalog.catalog.entries.end(),
+                    [&](const CatalogEntry & entry)
+                    {
+                        return entry.ns == ns && entry.incarnation == life.incarnation;
+                    });
+                if (entry_it == catalog.catalog.entries.end() || entry_it->state != NsState::Live)
                 {
-                    std::lock_guard queue_lock(ref_queue_mutex);
-                    rt->removal_admission_closed = true;
+                    {
+                        std::lock_guard queue_lock(ref_queue_mutex);
+                        rt->removal_admission_closed = true;
+                    }
+                    throwCasWriteRetryLater(fmt::format(
+                        "CAS ref-log append for namespace '{}': exact catalog life is no longer Live",
+                        ns.string()));
                 }
-                throwCasWriteRetryLater(fmt::format(
-                    "CAS ref-log append for namespace '{}': exact catalog life is no longer Live",
-                    ns.string()));
+                rt->catalog_etag_seen_live = catalog.etag;
             }
         }
         catch (...)

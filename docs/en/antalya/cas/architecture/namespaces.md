@@ -54,7 +54,9 @@ altogether and carry no `life_id` either.
 
 One pool-wide object, `cas/ref_catalog` (`Layout::refCatalogKey`), is the sole authority for which
 namespaces exist. It is read on every ref-table recovery, and mutated by one
-token-`CAS` write per lifecycle transition. Its entries are canonically ordered by namespace bytes,
+token-`CAS` write per lifecycle transition. Before a positive ref-log append the writer observes it with
+a `HEAD`, and fetches the body only if it changed since the body in which that table was last read
+`Live`. Its entries are canonically ordered by namespace bytes,
 strictly ascending, with no duplicate name — both the encoder and the decoder enforce this, so an
 out-of-order or duplicate-keyed catalog can never become durable.
 
