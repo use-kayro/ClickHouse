@@ -125,8 +125,8 @@ std::optional<std::vector<std::shared_ptr<ICasKeeperRecordSource>>> casKeeperRec
             sources.push_back(std::move(replicated));
         }
         /// Detached: its parts may still reference blobs, but its records are not read. (A table out of the
-        /// catalog for a moment -- a reload -- needs no guard: a blob goes only after rounds of its condemnation
-        /// and of its deletion both found no record referencing it.)
+        /// catalog for a moment -- a reload -- needs no guard: the disk still holds its parts, and a blob goes
+        /// only when `BlobRefCount` says nothing on this server references it.)
         if (database->getDetachedTablesIterator(context, {}, /*skip_not_loaded=*/ true)->isValid())
             return std::nullopt;
     }
