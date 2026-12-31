@@ -906,7 +906,8 @@ def test_marked_and_default_gets_partition_one_oauth_disk():
     the disk's default one. What is asserted is the partition by request kind, not by client.)
 
     Marking adds no header, which is true, but it REMOVES one, and an absence is just as observable
-    as a presence. Every HEAD this disk issues is a CAS one (the mandatory HEAD before a blob PUT; the
+    as a presence. Every HEAD this disk issues is a CAS one (the mandatory HEAD before a blob PUT, and
+    the one that asks whether the ref catalog changed before a ref-log append; the
     sentinel probe reads with a GET so that a 404 carries a parseable body), so HEADs cannot carry the
     partition and are asserted to be marked without exception.
 
@@ -960,7 +961,9 @@ def test_marked_and_default_gets_partition_one_oauth_disk():
     )
 
     heads = [r for r in records if r["method"] == "HEAD"]
-    assert heads, "the insert published no blob, so no HEAD preceded a PUT"
+    assert any(r["request_class"] == "blob_body" for r in heads), (
+        "the insert published no blob, so no HEAD preceded a PUT"
+    )
     assert all(not _looks_default_on_oauth(r) for r in heads), (
         "a HEAD went out unmarked: {}".format([r["key"] for r in heads if _looks_default_on_oauth(r)])
     )

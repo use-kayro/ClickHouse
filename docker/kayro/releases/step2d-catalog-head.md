@@ -27,6 +27,7 @@ Corrige a lentidão crescente de toda gravação nos nós do pool compartilhado.
 ## Testes
 
 - `CASRefWriterNamespaceRemoval.PositiveAppendFetchesTheCatalogOnlyAfterItChanged` (novo): dois nós no mesmo pool; sem mudança, só `HEAD`; depois de CREATE ou DROP no outro nó, um `GET`.
+- `CASRefWriterNamespaceRemoval.FailedCatalogHeadRefusesTheAppendAndKeepsTheLaneOpen` (novo): o `HEAD` falha, nada é gravado e a gravação seguinte passa.
 - `CASRefWriterNamespaceRemoval.CachedPositiveWriterCannotAppendAfterRemovingIsPublished` (já existia): a tabela já foi vista `Live`, outro ator grava `Removing`, e o append é recusado.
 
 **Nada foi compilado nem executado ainda.** Falta o portão completo do [README](README.md).

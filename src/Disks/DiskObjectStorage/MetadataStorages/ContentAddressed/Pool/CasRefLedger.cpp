@@ -3428,13 +3428,13 @@ bool CasRefLedger::commitRefChunk(const RootNamespace & ns, const std::shared_pt
             if (rt->catalog_etag_seen_live)
             {
                 const std::optional<Meta> current = catalog_op.head(layout.refCatalogKey(), policy);
-                refuseUnlessAdmitted(catalog_op, "removal-class append");
+                refuseUnlessAdmitted(catalog_op, "positive append");
                 unchanged_since_live = current && current->etag == *rt->catalog_etag_seen_live;
             }
             if (!unchanged_since_live)
             {
                 const CasRefCatalog::Snapshot catalog = CasRefCatalog::read(catalog_op, layout, policy);
-                refuseUnlessAdmitted(catalog_op, "removal-class append");
+                refuseUnlessAdmitted(catalog_op, "positive append");
                 const NamespaceLifeId & life = rt->life;
                 const auto entry_it = std::find_if(catalog.catalog.entries.begin(), catalog.catalog.entries.end(),
                     [&](const CatalogEntry & entry)

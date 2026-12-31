@@ -464,6 +464,8 @@ public:
     /// This reaches the removal lane's post-close observation without faulting its initial discovery.
     int catalog_gets_before_fault = -1;
     int catalog_get_fault_count = 0;
+    /// Fail the next `HEAD` of this key once.
+    String head_fault_key;
 
     String fault_key_substr;
     int fault_count = 0;
@@ -511,6 +513,16 @@ public:
             throw DB::Exception(DB::ErrorCodes::S3_ERROR, "RefWriterTestBackend: simulated transient LIST failure");
         }
         return CountingBackend::list(prefix, cursor, limit, access);
+    }
+
+    std::optional<DB::Cas::Backend::RawMeta> head(const String & key, DB::Cas::TransportAccess & access) override
+    {
+        if (!head_fault_key.empty() && key == head_fault_key)
+        {
+            head_fault_key.clear();
+            throw std::runtime_error("RefWriterTestBackend: injected HEAD failure");
+        }
+        return CountingBackend::head(key, access);
     }
 
     std::optional<DB::Cas::Backend::Raw> read(const String & key, DB::Cas::TransportAccess & access) override
@@ -3715,6 +3727,30 @@ TEST(CASRefWriterNamespaceRemoval, PositiveAppendFetchesTheCatalogOnlyAfterItCha
 
     for (const char * ref : {"first", "unchanged", "after_foreign_create", "after_foreign_drop"})
         EXPECT_TRUE(store->resolveRef(ns, ref)) << ref;
+}
+
+/// A failed `HEAD` proves nothing about the table: the append is refused before it writes anything, and
+/// the lane stays open for the next one.
+TEST(CASRefWriterNamespaceRemoval, FailedCatalogHeadRefusesTheAppendAndKeepsTheLaneOpen)
+{
+    auto backend = std::make_shared<RefWriterTestBackend>();
+    auto store = openPool(backend);
+    const Layout & layout = store->layout();
+    const RootNamespace ns{"srv1/failed_catalog_head"};
+    publishEmptyPart(store, ns, "owned");
+    const auto greatest_before = listGreatestLogIdForTest(*backend, layout, ns);
+    const auto touch = [&]
+    {
+        store->updateRefPublishedAt(ns, "owned", [](RefPublishedAtUpdate & update) { update.published_at_ms = 17; });
+    };
+
+    backend->head_fault_key = layout.refCatalogKey();
+    EXPECT_ANY_THROW(touch());
+    EXPECT_TRUE(backend->head_fault_key.empty()) << "the append did not ask for the catalog";
+    EXPECT_EQ(listGreatestLogIdForTest(*backend, layout, ns), greatest_before);
+
+    EXPECT_NO_THROW(touch());
+    EXPECT_NE(listGreatestLogIdForTest(*backend, layout, ns), greatest_before);
 }
 
 /// dropNamespace's ONE body transaction names an exact removal for every committed ref AND every
