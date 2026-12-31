@@ -3683,6 +3683,40 @@ TEST(CASRefWriterNamespaceRemoval, CachedPositiveWriterCannotAppendAfterRemoving
     EXPECT_EQ(listGreatestLogIdForTest(*backend, layout, ns), greatest_before);
 }
 
+/// The admission observation of a positive append is a `HEAD` while the catalog is the one in which the
+/// table was last read `Live`; the body is fetched only after another member of the pool changed it.
+TEST(CASRefWriterNamespaceRemoval, PositiveAppendFetchesTheCatalogOnlyAfterItChanged)
+{
+    auto backend = std::make_shared<RefWriterTestBackend>();
+    auto store = openPool(backend);
+    auto other_node = Pool::open(backend, PoolConfig{.pool_prefix = "p", .server_root_id = "other"});
+    const String catalog_key = store->layout().refCatalogKey();
+    const RootNamespace ns{"srv1/steady_writer"};
+    const RootNamespace other_ns{"srv2/created_and_dropped"};
+    publishWithProductionBirth(store, ns, "first");
+
+    /// Each publication is two positive appends: the precommit and the promotion.
+    backend->resetCounts();
+    publishWithProductionBirth(store, ns, "unchanged");
+    EXPECT_EQ(backend->headCount(catalog_key), 2u);
+    EXPECT_EQ(backend->getCount(catalog_key), 0u);
+
+    publishWithProductionBirth(other_node, other_ns, "part");
+    backend->resetCounts();
+    publishWithProductionBirth(store, ns, "after_foreign_create");
+    EXPECT_EQ(backend->headCount(catalog_key), 2u);
+    EXPECT_EQ(backend->getCount(catalog_key), 1u) << "one fetch, then the new catalog is the known one";
+
+    other_node->dropNamespace(other_ns);
+    backend->resetCounts();
+    publishWithProductionBirth(store, ns, "after_foreign_drop");
+    EXPECT_EQ(backend->headCount(catalog_key), 2u);
+    EXPECT_EQ(backend->getCount(catalog_key), 1u);
+
+    for (const char * ref : {"first", "unchanged", "after_foreign_create", "after_foreign_drop"})
+        EXPECT_TRUE(store->resolveRef(ns, ref)) << ref;
+}
+
 /// dropNamespace's ONE body transaction names an exact removal for every committed ref AND every
 /// dangling precommit, with `remove_namespace` as the FINAL op -- never any other shape.
 TEST(CASRefWriterNamespaceRemoval, TxnNamesEveryOwnerThenRemoveNamespace)
